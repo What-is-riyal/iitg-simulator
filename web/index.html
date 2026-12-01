@@ -117,6 +117,10 @@ kbd{font-family:var(--mono);font-size:11px;padding:1px 6px;border:1px solid var(
 .help{padding:16px;display:grid;grid-template-columns:auto 1fr;gap:9px 16px;font-size:13px;align-items:center;overflow:auto}
 .help dt{text-align:right;white-space:nowrap} .help dd{margin:0;color:var(--ink-dim)}
 .help h3{grid-column:1/-1;margin:8px 0 0;font-family:var(--mono);font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:var(--muga);font-weight:500}
+#pinov .ov-box{width:min(520px,100%)}
+#pin-in{width:100%;box-sizing:border-box;background:transparent;border:0;border-bottom:1px solid var(--line);padding:14px 16px;font:inherit;font-size:16px;color:var(--ink)}
+#pin-list{overflow:auto;padding:8px 16px;margin:0;font-family:var(--mono);font-size:12px;line-height:1.7;color:var(--ink-dim);white-space:pre-wrap;max-height:40vh;user-select:text;-webkit-user-select:text}
+.pin-row{display:flex;gap:8px;padding:12px 16px;border-top:1px solid var(--line);flex-wrap:wrap}
 #fade{position:fixed;inset:0;background:#05080a;opacity:0;pointer-events:none;z-index:15;transition:opacity .45s ease}
 #fade.on{opacity:1}
 
@@ -152,6 +156,7 @@ kbd{font-family:var(--mono);font-size:11px;padding:1px 6px;border:1px solid var(
       <button class="btn" id="b-time" title="Time of day (T)"><span class="lbl">Time</span><span aria-hidden="true">◐</span></button>
       <button class="btn" id="b-rain" title="Monsoon rain (R)"><span class="lbl">Rain</span><span aria-hidden="true">☂</span></button>
       <button class="btn" id="b-gfx" title="Graphics quality (G)"><span class="lbl">High</span></button>
+      <button class="btn" id="b-pin" title="Pin this spot (P)"><span class="lbl">Pin</span><span aria-hidden="true">📍</span></button>
       <button class="btn" id="b-help" title="Controls (H)">?</button>
     </div>
     <div id="timepanel" class="glass" hidden>
@@ -202,7 +207,16 @@ kbd{font-family:var(--mono);font-size:11px;padding:1px 6px;border:1px solid var(
       <dt><kbd>R</kbd></dt><dd>Monsoon rain on or off</dd>
       <dt><kbd>E</kbd></dt><dd>Read about the place you are at</dd>
       <dt><kbd>G</kbd></dt><dd>Graphics quality: High, Balanced or Fast</dd>
+      <dt><kbd>P</kbd></dt><dd>Pin this spot with a name, to collect landmark locations</dd>
     </dl>
+  </div>
+</div>
+<div id="pinov" class="ov" hidden>
+  <div class="ov-box glass">
+    <div class="ov-head"><h2>Pin this spot</h2><button class="btn" id="pin-close">Close</button></div>
+    <input id="pin-in" type="text" placeholder="Name this place, e.g. Khokha, Design dept entrance, Main gate" autocomplete="off" aria-label="Pin name">
+    <div class="pin-row"><button class="btn solid" id="pin-save">Save pin</button><button class="btn" id="pin-copy">Copy all pins</button><button class="btn" id="pin-clear">Clear all</button></div>
+    <pre id="pin-list" aria-live="polite"></pre>
   </div>
 </div>
 <div id="fade"></div>
@@ -2226,6 +2240,7 @@ async function main(hot) {
     if (!started) return;
     if (!$('#search').hidden) { if (e.key === 'Escape') closeSearch(); return; }
     if (!$('#bigmap').hidden) { if (e.key === 'Escape' || e.key === 'm' || e.key === 'M') closeMap(); return; }
+    if (!$('#pinov').hidden) { if (e.key === 'Escape') closePin(); else if (e.key === 'Enter') savePin(); return; }
     if (!$('#helpov').hidden) { if (e.key === 'Escape' || e.key === 'h' || e.key === 'H') $('#helpov').hidden = true; return; }
     if (typing()) return;
     const k = e.key.toLowerCase();
@@ -2240,6 +2255,7 @@ async function main(hot) {
     else if (k === 'r') toggleRain();
     else if (k === 'g') cycleQuality();
     else if (k === 'h' || k === '?') $('#helpov').hidden = false;
+    else if (k === 'p') { e.preventDefault(); openPin(); }
     else if (k === 'e') { const n = nearest(60); if (n) showCard(n, true); }
     else if (k === ' ' && P.ground && P.mode === 'walk') { P.vy = 6.4; P.ground = false; }
   });
@@ -2348,6 +2364,20 @@ async function main(hot) {
       wrap.appendChild(b);
     }
   }
+
+  /* ================= pins: collect landmark locations ================= */
+  const pins = store.get('pins', []);
+  const pinPos = () => { const fly = P.mode === 'fly'; const x = fly ? cam.fx : P.x, z = fly ? cam.fz : P.z; return { x: Math.round(x * 10) / 10, z: Math.round(z * 10) / 10, lat: +(LAT0 - z / KZ).toFixed(6), lon: +(LON0 + x / KX).toFixed(6), floor: fly ? 'air' : Math.round((P.y - groundAt(P.x, P.z)) * 10) / 10 }; };
+  const pinText = () => pins.length ? pins.map((q, i) => `${i + 1}. ${q.name} | x ${q.x}, z ${q.z} | ${q.lat}, ${q.lon}${q.floor && q.floor !== 'air' && q.floor > .5 ? ' | ' + q.floor + ' m up' : ''}`).join('\n') : 'No pins yet. Stand at a spot, type a name above and press Enter.';
+  function openPin() { keys.clear(); $('#pinov').hidden = false; $('#pin-in').value = ''; $('#pin-list').textContent = pinText(); setTimeout(() => $('#pin-in').focus(), 30); }
+  function closePin() { $('#pinov').hidden = true; $('#pin-in').blur(); canvas.focus(); }
+  function savePin() { const name = $('#pin-in').value.trim(); if (!name) { $('#pin-in').focus(); return; } pins.push({ name, ...pinPos() }); store.set('pins', pins); $('#pin-in').value = ''; $('#pin-list').textContent = pinText(); toast(`Pinned <b>${name.replace(/[<>&]/g, '')}</b> · ${pins.length} total`); closePin(); }
+  $('#b-pin').addEventListener('click', openPin);
+  $('#pin-close').addEventListener('click', closePin);
+  $('#pin-save').addEventListener('click', savePin);
+  $('#pinov').addEventListener('click', e => { if (e.target.id === 'pinov') closePin(); });
+  $('#pin-copy').addEventListener('click', async () => { const t = pinText(); try { await navigator.clipboard.writeText(t); toast('Copied <b>' + pins.length + '</b> pins'); } catch { const r = document.createRange(); r.selectNodeContents($('#pin-list')); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); toast('Selected the list: press Ctrl+C to copy'); } });
+  $('#pin-clear').addEventListener('click', () => { if ($('#pin-clear').dataset.arm) { pins.length = 0; store.set('pins', pins); $('#pin-list').textContent = pinText(); $('#pin-clear').textContent = 'Clear all'; delete $('#pin-clear').dataset.arm; } else { $('#pin-clear').dataset.arm = 1; $('#pin-clear').textContent = 'Tap again to clear'; } });
 
   /* ================= labels, cards, discovery ================= */
   const labelsEl = $('#labels'), pool = [];
