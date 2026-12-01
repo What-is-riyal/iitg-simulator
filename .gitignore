@@ -1,0 +1,10 @@
+osm/
+sat/
+sat19/
+dem/
+ovt/
+models_src/
+__pycache__/
+*.pyc
+.DS_Store
+node_modules/
