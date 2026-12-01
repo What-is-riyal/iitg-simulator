@@ -50,7 +50,7 @@ Projection: local metres, origin 26.1910 N, 91.6945 E, x east, z south.
 - **Overture Maps buildings** (Google Open Buildings, Microsoft ML Buildings, OSM): ODbL / CDLA. See Overture's attribution.
 - **ESA WorldCover 2021**: CC BY 4.0.
 - **Copernicus DEM GLO-30**: © DLR/Airbus, free under the Copernicus licence.
-- **Esri World Imagery** (ground.jpg, ground_hi.jpg, mat.png, lawn.png, sat.json): © Esri, Maxar, Earthstar Geographics. Subject to Esri's terms. **Keep this repo private, or replace the imagery, before publishing it or using it commercially.**
+- **Esri World Imagery** (ground.jpg, ground_hi.jpg, mat.png, lawn.png, sat.json): © Esri, Maxar, Earthstar Geographics. Used here for a non-commercial, attributed fan project and subject to Esri's terms. Replace it before any commercial use.
 - **Poly Haven textures and models**: CC0.
 - **Library and gate photos** used as modelling references come from iitg.ac.in and Collegedunia. They are not redistributed here.
 
