@@ -500,7 +500,7 @@ async function main(hot) {
     }
   }
   const inCampus = (x, z) => pip(x, z, campus);
-  const quality = { level: store.get('quality', isTouch ? 1 : 2) }; // 0 fast, 1 balanced, 2 high
+  const quality = { level: store.get('quality2', isTouch ? 0 : 1) }; // 0 fast, 1 balanced, 2 high
 
   /* --- river bank --- */
   const bank = W.riverbank.slice().sort((a, b) => a[0] - b[0]);
@@ -660,7 +660,7 @@ async function main(hot) {
   /* ================= renderer, scene, post ================= */
   const canvas = $('#c');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
-  const pr = () => Math.min(devicePixelRatio, quality.level === 2 ? 1.6 : quality.level === 1 ? 1.25 : 1);
+  const pr = () => Math.min(devicePixelRatio, quality.level === 2 ? 1.35 : quality.level === 1 ? 1 : .85);
   renderer.setPixelRatio(pr()); renderer.setSize(innerWidth, innerHeight, false);
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .78;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -693,9 +693,9 @@ async function main(hot) {
   function applyQuality() {
     renderer.setPixelRatio(pr()); renderer.setSize(innerWidth, innerHeight, false);
     composer.setPixelRatio(pr()); composer.setSize(innerWidth, innerHeight);
-    gtao.enabled = quality.level === 2; bloom.enabled = quality.level >= 1;
-    if (grassMesh) grassMesh.count = [0, grassN / 2, grassN][quality.level] | 0;
-    sun.shadow.mapSize.set(quality.level === 2 ? 2048 : 1024, quality.level === 2 ? 2048 : 1024); sun.shadow.map?.dispose(); sun.shadow.map = null;
+    gtao.enabled = false; bloom.enabled = quality.level === 2; smaa.enabled = quality.level >= 1; sun.castShadow = quality.level >= 1;
+    if (grassMesh) grassMesh.count = [0, grassN * .5, grassN][quality.level] | 0;
+    sun.shadow.mapSize.set(quality.level === 2 ? 1536 : 1024, quality.level === 2 ? 1536 : 1024); sun.shadow.map?.dispose(); sun.shadow.map = null;
     $('#b-gfx .lbl').textContent = ['Fast', 'Balanced', 'High'][quality.level];
   }
   addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight, false); composer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); sizeBig(); });
@@ -771,24 +771,27 @@ async function main(hot) {
         vec3 lin = pow(col, vec3(2.2));
         float ip = inPhoto(vWP.xz);
         vec2 wq = vWP.xz;
-        float camD = length(vWP - cameraPosition), nearW = 1. - smoothstep(150., 420., camD);
+        float camD = length(vWP - cameraPosition), nearW = 1. - smoothstep(70., 190., camD);
         vec3 ph = photoCol(wq) * 1.3;
         vec3 mt = mix(vec3(cv.g + cv.a * .5 + cv.b * .3, 0., cv.r), texture2D(uMat, photoUV(wq)).rgb, step(.5, ip));
         float wS = vMix.r, wL = mt.r * (1. - wS), wP = mt.g * (1. - wS), wT = mt.b * (1. - wS), wD = max(0., 1. - wL - wP - wT - wS);
-        float rr = smoothstep(.3, .7, vn(wq * .045));
-        vec2 q1 = wq / 2.7, q2 = mat2(.8, -.6, .6, .8) * wq / 4.3 + 13.7;
+        vec3 baseC = mix(lin, ph, ip * (1. - vMix.g)), near = baseC, tn = vec3(0., 0., 1.);
+        float rr = 0.; vec2 q1 = vec2(0.), q2 = vec2(0.);
+        if (nearW > .001) {
+        rr = smoothstep(.3, .7, vn(wq * .045));
+        q1 = wq / 2.7; q2 = mat2(.8, -.6, .6, .8) * wq / 4.3 + 13.7;
         vec3 aL = mix(texture2D(tLawnA, q1).rgb, texture2D(tLawnA, q2).rgb, rr), aT = mix(texture2D(tLitA, q1).rgb, texture2D(tLitA, q2).rgb, rr), aD = mix(texture2D(tDirtA, q1).rgb, texture2D(tDirtA, q2).rgb, rr);
         vec3 aP = texture2D(tPlazaA, wq / 2.2).rgb, aS = texture2D(tSandA, wq / 3.).rgb;
         vec3 mL = textureLod(tLawnA, vec2(.5), 10.).rgb, mT = textureLod(tLitA, vec2(.5), 10.).rgb, mD = textureLod(tDirtA, vec2(.5), 10.).rgb;
         vec3 detail = (aL / max(mL, .02)) * wL + (aT / max(mT, .02)) * wT + (aD / max(mD, .02)) * wD;
-        vec3 baseC = mix(lin, ph, ip * (1. - vMix.g));
-        vec3 near = baseC * mix(vec3(1.), detail, .85) * (wL + wT + wD) + baseC * mix(vec3(1.), aP / max(textureLod(tPlazaA, vec2(.5), 10.).rgb, .02), .7) * wP + mix(baseC, aS, .5) * wS;
+        near = baseC * mix(vec3(1.), detail, .85) * (wL + wT + wD) + baseC * mix(vec3(1.), aP / max(textureLod(tPlazaA, vec2(.5), 10.).rgb, .02), .7) * wP + mix(baseC, aS, .5) * wS;
+        tn = (mix(texture2D(tLawnN, q1).xyz, texture2D(tLawnN, q2).xyz, rr) * 2. - 1.) * wL + (mix(texture2D(tLitN, q1).xyz, texture2D(tLitN, q2).xyz, rr) * 2. - 1.) * wT
+          + (texture2D(tDirtN, q1).xyz * 2. - 1.) * (wD + wS) + (texture2D(tPlazaN, wq / 2.2).xyz * 2. - 1.) * wP;
+        }
         lin = mix(baseC, near, nearW);
         lin *= 1. - uWet * .25;
         vec4 diffuseColor = vec4(lin, opacity);`);
       sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        vec3 tn = (mix(texture2D(tLawnN, q1).xyz, texture2D(tLawnN, q2).xyz, rr) * 2. - 1.) * wL + (mix(texture2D(tLitN, q1).xyz, texture2D(tLitN, q2).xyz, rr) * 2. - 1.) * wT
-          + (texture2D(tDirtN, q1).xyz * 2. - 1.) * (wD + wS) + (texture2D(tPlazaN, wq / 2.2).xyz * 2. - 1.) * wP;
         vec3 nw = normalize(vWN * max(tn.z, .3) + (vec3(1., 0., 0.) * tn.x + vec3(0., 0., 1.) * -tn.y) * .8 * nearW);
         normal = normalize((viewMatrix * vec4(nw, 0.)).xyz);`);
       sh.fragmentShader = 'uniform sampler2D tLawnA, tLawnN, tLitA, tLitN, tDirtA, tDirtN, tPlazaA, tPlazaN, tSandA;\n' + sh.fragmentShader;
@@ -1155,7 +1158,7 @@ async function main(hot) {
       tc.set(wallHex); const trimC = srgb(trimHex); const plC = srgb(pal.plinth);
       wallsOf(r, base, top, ptop, fl, s, hs, tc); for (const h of holes) wallsOf(h, base, top, ptop, fl, s, hs, tc);
       wallRing(r, base, ptop, .08, plC); for (const h of holes) wallRing(h, base, ptop, .08, plC);
-      if (s <= 2 && b.area > 50) { shadesOf(r, floors, ptop, fl, s, trimC); for (const h of holes) shadesOf(h, floors, ptop, fl, s, trimC); }
+      if (s <= 2 && b.area > 50 && (b.name || s <= 1)) { shadesOf(r, floors, ptop, fl, s, trimC); for (const h of holes) shadesOf(h, floors, ptop, fl, s, trimC); }
       if (b.r === 'gable' && b.o) {
         const [cx, cz, ang, L, Wd] = b.o, ux = Math.cos(ang), uz = Math.sin(ang), vx = -uz, vz = ux, ov = .55, pitch = Math.tan(20 * D2R);
         const ridge = top + (Wd / 2) * pitch, eave = top - ov * pitch;
@@ -1623,13 +1626,18 @@ async function main(hot) {
       const t = rand(); (t < .45 ? trees.palm : t < .8 ? trees.banana : trees.bamboo).push([x, z, .8 + rand() * .4, rand() * 6]); }
   }
   // instanced meshes with distance-based level of detail
-  const NEAR_CAP = isTouch ? 1100 : 3600;
+  const NEAR_CAP = isTouch ? 700 : 1500, NEAR_R = isTouch ? 110 : 150, MID_R = isTouch ? 240 : 320;
+  const uVegCam = { value: new THREE.Vector2(1e9, 1e9) }, uHideBlob = { value: MID_R - 30 }, uHideTrunk = { value: NEAR_R - 30 };
+  const hideNear = (mat, uR) => { const prev = mat.onBeforeCompile; mat.onBeforeCompile = sh => { prev?.(sh); sh.uniforms.uVegCam = uVegCam; sh.uniforms.uHideR = uR;
+    sh.vertexShader = 'uniform vec2 uVegCam; uniform float uHideR;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nif (length((instanceMatrix * vec4(0., 0., 0., 1.)).xz - uVegCam) < uHideR) transformed = vec3(0.);'); }; return mat; };
+  const farBlobMat = hideNear(withWind(new THREE.MeshLambertMaterial({}), '.008'), uHideBlob);
+  const farTrunkMat = hideNear(trunkMat.clone(), uHideTrunk);
   const vegMeshes = [];
   const IM = (geo, mat, n, shadow, depth) => { const m = new THREE.InstancedMesh(geo, mat, Math.max(1, n)); m.count = 0; m.frustumCulled = false; m.castShadow = !!shadow; m.receiveShadow = true; if (depth) m.customDepthMaterial = depth; scene.add(m); vegMeshes.push(m); return m; };
   const V = {};
   for (const k of ['broad', 'tall']) {
     const N = trees[k].length;
-    V[k] = { nearC: IM(SPEC[k].near, leafMat, Math.min(N, NEAR_CAP), true, leafDepth), midC: IM(SPEC[k].mid, leafMat, N, false), farC: IM(SPEC[k].far, blobMat, N, false), nearT: IM(trunkGeo, trunkMat, Math.min(N, NEAR_CAP), true), farT: IM(trunkGeo, trunkMat, N, false) };
+    V[k] = { nearC: IM(SPEC[k].near, leafMat, Math.min(N, NEAR_CAP), true, leafDepth), midC: IM(SPEC[k].mid, leafMat, Math.min(N, isTouch ? 2500 : 6000), false), farC: IM(SPEC[k].far, farBlobMat, N, false), nearT: IM(trunkGeo, trunkMat, Math.min(N, NEAR_CAP), true), farT: IM(trunkGeo, farTrunkMat, N, false) };
     V[k].nearC.userData.noAO = true; V[k].midC.userData.noAO = true;
     const greens = k === 'broad' ? ['#5f8a3a', '#6f9a42', '#557f34', '#7aa04a', '#4f7a30', '#86a64e'] : ['#4a7430', '#557f36', '#41692b'];
     const tc = new THREE.Color();
@@ -1644,24 +1652,35 @@ async function main(hot) {
   const vo = new THREE.Object3D();
   const setI = (m, i, x, y, z, sx, sy, sz, ry) => { vo.position.set(x, y, z); vo.rotation.set(0, ry, 0); vo.scale.set(sx, sy, sz); vo.updateMatrix(); m.setMatrixAt(i, vo.matrix); };
   for (const t of [...trees.broad, ...trees.tall, ...trees.palm, ...trees.bamboo, ...trees.banana]) t.y = terrainH(t[0], t[1]);
+  // static far layer: every tree once, as a blob + trunk; hidden on the GPU close to the camera
+  const CELL = 64, grid = {};
+  for (const k of ['broad', 'tall']) {
+    const v = V[k], crownH = k === 'broad' ? 5.2 : 7.5, trunkH = k === 'broad' ? 3.2 : 5.5; let i = 0;
+    for (const t of trees[k]) {
+      const [x, z, s, ry, col] = t, sc = s * crownH;
+      setI(v.farC, i, x, t.y + trunkH * s * .55, z, sc, sc, sc, ry); v.farC.setColorAt(i, col); setI(v.farT, i, x, t.y, z, s * 1.4, trunkH * s, s * 1.4, ry); i++;
+      const key = Math.floor(x / CELL) + ',' + Math.floor(z / CELL); (grid[key] ||= []).push([k, t]);
+    }
+    v.farC.count = v.farT.count = i; for (const m of [v.farC, v.farT]) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; m.computeBoundingSphere(); m.frustumCulled = true; }
+  }
   let lodAt = null;
   function updateVeg(cx, cz, force) {
-    if (!force && lodAt && Math.hypot(cx - lodAt[0], cz - lodAt[1]) < 25) return;
+    uVegCam.value.set(cx, cz);
+    if (!force && lodAt && Math.hypot(cx - lodAt[0], cz - lodAt[1]) < 20) return;
     lodAt = [cx, cz];
-    const NEAR2 = (isTouch ? 140 : 220) ** 2, MID2 = (isTouch ? 340 : 480) ** 2;
+    const NEAR2 = NEAR_R ** 2, MID2 = MID_R ** 2, cand = { broad: [], tall: [] };
+    const c0 = Math.floor((cx - MID_R) / CELL), c1 = Math.floor((cx + MID_R) / CELL), r0 = Math.floor((cz - MID_R) / CELL), r1 = Math.floor((cz + MID_R) / CELL);
+    for (let a = c0; a <= c1; a++) for (let b = r0; b <= r1; b++) for (const [k, t] of grid[a + ',' + b] || []) { t.d2 = (t[0] - cx) ** 2 + (t[1] - cz) ** 2; if (t.d2 < MID2) cand[k].push(t); }
     for (const k of ['broad', 'tall']) {
-      const v = V[k]; let ni = 0, mi = 0, fi = 0, ti = 0; const crownH = k === 'broad' ? 5.2 : 7.5, trunkH = k === 'broad' ? 3.2 : 5.5;
-      const list = trees[k];
-      for (const t of list) t.d2 = (t[0] - cx) ** 2 + (t[1] - cz) ** 2;
-      const nearSet = new Set(list.filter(t => t.d2 < NEAR2).sort((a, b) => a.d2 - b.d2).slice(0, NEAR_CAP));
-      for (const t of list) {
-        const [x, z, s, ry, col] = t, d2 = t.d2, sc = s * crownH, y = t.y + trunkH * s * .55;
-        if (nearSet.has(t)) { setI(v.nearC, ni, x, y, z, sc, sc, sc, ry); v.nearC.setColorAt(ni, col); setI(v.nearT, ni, x, t.y, z, s * 1.4, trunkH * s * 1.05, s * 1.4, ry); ni++; continue; }
-        if (d2 < MID2) { setI(v.midC, mi, x, y, z, sc, sc, sc, ry); v.midC.setColorAt(mi, col); mi++; if (ti < NEAR_CAP * 2) { setI(v.farT, ti++, x, t.y, z, s * 1.4, trunkH * s, s * 1.4, ry); } }
-        else { setI(v.farC, fi, x, y, z, sc, sc, sc, ry); v.farC.setColorAt(fi, col); fi++; }
+      const v = V[k]; let ni = 0, mi = 0; const crownH = k === 'broad' ? 5.2 : 7.5, trunkH = k === 'broad' ? 3.2 : 5.5;
+      cand[k].sort((a, b) => a.d2 - b.d2);
+      for (const t of cand[k]) {
+        const [x, z, s, ry, col] = t, sc = s * crownH, y = t.y + trunkH * s * .55;
+        if (t.d2 < NEAR2 && ni < NEAR_CAP) { setI(v.nearC, ni, x, y, z, sc, sc, sc, ry); v.nearC.setColorAt(ni, col); setI(v.nearT, ni, x, t.y, z, s * 1.4, trunkH * s * 1.05, s * 1.4, ry); ni++; }
+        else if (mi < v.midC.instanceMatrix.count) { setI(v.midC, mi, x, y, z, sc, sc, sc, ry); v.midC.setColorAt(mi, col); mi++; }
       }
-      v.nearC.count = v.nearT.count = ni; v.midC.count = mi; v.farC.count = fi; v.farT.count = ti;
-      for (const m of [v.nearC, v.midC, v.farC, v.nearT, v.farT]) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
+      v.nearC.count = v.nearT.count = ni; v.midC.count = mi;
+      for (const m of [v.nearC, v.midC, v.nearT]) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
     }
     const within = (list, maxD, fn, meshes) => { let i = 0; const m2 = maxD * maxD; for (const t of list) { if ((t[0] - cx) ** 2 + (t[1] - cz) ** 2 > m2) continue; fn(t, i++); } for (const m of meshes) { m.count = i; m.instanceMatrix.needsUpdate = true; } };
     within(trees.palm, 1400, (t, i) => { const h = (9 + 4 * t[2]); setI(PALM.trunk, i, t[0], t.y, t[1], 1, h, 1, t[3]); setI(PALM.crown, i, t[0], t.y + h, t[1], t[2], t[2], t[2], t[3]); }, [PALM.trunk, PALM.crown]);
@@ -1671,7 +1690,7 @@ async function main(hot) {
   const treeTotal = trees.broad.length + trees.tall.length + trees.palm.length + trees.bamboo.length + trees.banana.length;
 
   // grass: GPU-placed tufts that wrap around the camera
-  let grassMesh = null; const grassN = isTouch ? 30000 : 110000, GRASS_AREA = isTouch ? 52 : 80;
+  let grassMesh = null; const grassN = isTouch ? 20000 : 45000, GRASS_AREA = isTouch ? 44 : 58;
   {
     const r = mulberry32(77), pos = [], at = [];
     for (let b = 0; b < 7; b++) {
@@ -2257,7 +2276,7 @@ async function main(hot) {
   $('#t-live').addEventListener('change', e => { S.live = e.target.checked; syncTimeUI(); });
   $('#t-range').addEventListener('input', e => { S.live = false; S.hour = +e.target.value; $('#t-live').checked = false; });
   document.querySelectorAll('.presets .btn').forEach(b => b.addEventListener('click', () => { S.live = false; S.hour = +b.dataset.h; syncTimeUI(); }));
-  function cycleQuality() { quality.level = (quality.level + 2) % 3; store.set('quality', quality.level); applyQuality(); toast(`Graphics: <b>${['Fast', 'Balanced', 'High'][quality.level]}</b>`); }
+  function cycleQuality() { quality.level = (quality.level + 2) % 3; store.set('quality2', quality.level); applyQuality(); toast(`Graphics: <b>${['Fast', 'Balanced', 'High'][quality.level]}</b>`); }
   $('#b-gfx').addEventListener('click', cycleQuality);
   let audio = null;
   function rainAudio(on) {
@@ -2513,7 +2532,7 @@ async function main(hot) {
     composer.render(dt);
     // adaptive quality: step down once if the frame rate stays low
     fpsT += dt; fpsN++;
-    if (fpsT > 2) { const fps = fpsN / fpsT; fpsT = 0; fpsN = 0; if (started && fps < 28 && quality.level > 0 && ++lowFps >= 2) { lowFps = 0; quality.level--; store.set('quality', quality.level); applyQuality(); toast(`Lowered graphics to <b>${['Fast', 'Balanced', 'High'][quality.level]}</b> for a smoother frame rate · <kbd>G</kbd> to change`); } else if (fps >= 28) lowFps = 0; }
+    if (fpsT > 2) { const fps = fpsN / fpsT; fpsT = 0; fpsN = 0; if (started && fps < 28 && quality.level > 0 && ++lowFps >= 2) { lowFps = 0; quality.level--; store.set('quality2', quality.level); applyQuality(); toast(`Lowered graphics to <b>${['Fast', 'Balanced', 'High'][quality.level]}</b> for a smoother frame rate · <kbd>G</kbd> to change`); } else if (fps >= 28) lowFps = 0; }
     if (!title) {
       if (fr % 2 === 0) updateLabels();
       updatePlace(dt); drawMini();
